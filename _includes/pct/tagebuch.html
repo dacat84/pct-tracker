@@ -54,7 +54,13 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
 .lm.term i,.lm.town i{background:#1d2a33}
 #map.z-lo .lm.t2,#map.z-lo .lm.t3,#map.z-mid .lm.t3{display:none}
 .me{width:16px;height:16px;border-radius:50%;background:#c0392b;border:3px solid #f3ecdc;box-shadow:0 0 0 1.5px #1d2a33}
-.phm{width:30px;height:30px;border:2px solid #f3ecdc;outline:1px solid #1d2a33;background:#d8cfbb center/cover;cursor:zoom-in}
+/* photos on the map: a stack per day (dense days merge), zoomed in they fan out as small prints */
+.pst{width:0;height:0;cursor:zoom-in}
+.pst b{position:absolute;left:-17px;top:-17px;width:30px;height:30px;border:2px solid #f3ecdc;outline:1px solid #1d2a33;background:#d8cfbb center/cover;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.pst b:nth-child(1){transform:rotate(-9deg) translate(4px,-2px)}.pst b:nth-child(2){transform:rotate(6deg) translate(-1px,1px)}
+.pst em{position:absolute;left:9px;top:-25px;font:600 10.5px 'IBM Plex Mono',monospace;font-style:normal;background:#1d2a33;color:#f3ecdc;padding:1px 4px;line-height:14px;white-space:nowrap}
+.ppr{padding:3px 3px 9px;background:#f3ecdc;outline:1px solid #1d2a33;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:zoom-in}
+.ppr b{display:block;width:34px;height:34px;background:#d8cfbb center/cover}
 .maplibregl-ctrl-group{border-radius:0!important;border:1px solid #1d2a33;box-shadow:none!important}
 @media(max-width:860px){
   body{flex-direction:column;overflow:auto}
@@ -105,6 +111,7 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
   function dLong(s) { var m = String(s).match(/\d{4}-\d{2}-\d{2}/); return m ? L.dfmt(m[0] + "T12:00", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : s; }
   function esc(s) { return String(s || "").replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
 
+  window.__map = map;   // handy for testing in the browser console
   Promise.all([L.load(), new Promise(function (r) { map.on("load", r); }), L.photos()]).then(function (r) {
     var D = r[0], ph = L.placePhotos(r[2], r[0]), first = D.days.length ? D.days[0].date : null;
 
@@ -118,17 +125,55 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
     L.addClosures(map, D);
     L.declutter(map);
     L.addLandmarks(map, D, { dot: function (l) { return (l.type === "term") ? "#1d2a33" : "#f3ecdc"; } });
-    ph.filter(function (p) { return p.lat && p.lon; }).forEach(function (p) {
-      var el = document.createElement("div"); el.className = "phm"; el.style.backgroundImage = "url(" + p.q + ")";
-      el.onclick = function () { L.lightbox(ph, ph.indexOf(p)); };
-      new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map);
+    // Photos: one stack per trail day at its camp (the day's first photo on top, the number says how many);
+    // stacks that would cover each other merge. From zoom 11.5 on they fan out into small prints where the
+    // photos were taken (only those in view). A tap opens the photos of that stack or that print.
+    var FAN = 11.5, groups = [], loose = ph.filter(function (p) { return p.lat && p.lon; });
+    loose.forEach(function (p) {
+      var day = String(p.taken || "").slice(0, 10), k = -1;
+      D.days.forEach(function (d, i) { if (d.date <= day) k = i; });
+      var at = k >= 0 && D.camps[k] ? D.camps[k].lnglat : [p.lon, p.lat], key = k >= 0 ? "d" + k : "p" + ph.indexOf(p);
+      var g = groups.find(function (x) { return x.key === key; }); if (!g) groups.push(g = { key: key, at: at, list: [] });
+      g.list.push(p);
     });
+    groups.forEach(function (g) { g.list.sort(function (a, b) { return String(a.taken).localeCompare(String(b.taken)); }); });
+    var shown = [];
+    function clear() { shown.forEach(function (m) { m.remove(); }); shown = []; }
+    function stackEl(list) {
+      var el = document.createElement("div"); el.className = "pst";
+      var pics = [list[Math.min(2, list.length - 1)], list[Math.min(1, list.length - 1)], list[0]];
+      el.innerHTML = pics.map(function (p) { return '<b style="background-image:url(' + p.q + ')"></b>'; }).join("") + (list.length > 1 ? "<em>" + list.length + "</em>" : "");
+      if (list.length === 1) { el.children[0].style.display = el.children[1].style.display = "none"; }
+      el.onclick = function (e) { e.stopPropagation(); L.lightbox(list, 0); };
+      return el;
+    }
+    function photos() {
+      clear();
+      if (map.getZoom() >= FAN) {   // fanned out: small prints where they were taken, only in view
+        var bb = map.getBounds().toArray(), pad = 0.02;
+        loose.forEach(function (p, j) {
+          if (p.lon < bb[0][0] - pad || p.lon > bb[1][0] + pad || p.lat < bb[0][1] - pad || p.lat > bb[1][1] + pad) return;
+          var el = document.createElement("div"); el.className = "ppr"; el.innerHTML = '<b style="background-image:url(' + p.q + ')"></b>';
+          var day = groups.find(function (g) { return g.list.indexOf(p) >= 0; }).list;
+          el.onclick = function (e) { e.stopPropagation(); L.lightbox(day, day.indexOf(p)); };
+          shown.push(new maplibregl.Marker({ element: el, rotation: [-6, -3, 3, 6][j % 4], rotationAlignment: "viewport" }).setLngLat([p.lon, p.lat]).addTo(map));
+        });
+        return;
+      }
+      var piles = [];   // stacks closer than 46 px on screen become one
+      groups.forEach(function (g) {
+        var q = map.project(g.at), hit = piles.find(function (x) { return Math.hypot(x.q.x - q.x, x.q.y - q.y) < 46; });
+        if (hit) hit.list = hit.list.concat(g.list); else piles.push({ q: q, at: g.at, list: g.list.slice() });
+      });
+      piles.forEach(function (x) { shown.push(new maplibregl.Marker({ element: stackEl(x.list) }).setLngLat(x.at).addTo(map)); });
+    }
+    map.on("moveend", photos);
     L.addTowns(map, D, { dot: "#c0392b", text: "#1d2a33", halo: "0 0 3px #f3ecdc,0 0 6px #f3ecdc", link: "#1d2a33" });
     var pos = D.latest && typeof D.latest.lat === "number" ? [D.latest.lon, D.latest.lat] : [D.here.lon, D.here.lat];
     var me = document.createElement("div"); me.className = "me";
     var mk = new maplibregl.Marker({ element: me }).setLngLat(pos).addTo(map);
     L.addLocate(map, function () { return mk.getLngLat().toArray(); });
-    map.jumpTo({ center: pos, zoom: D.track.features.length ? 13 : 9 });
+    map.jumpTo({ center: pos, zoom: D.track.features.length ? 13 : 9 }); photos();
 
     // entries, newest first; photos of the same day underneath
     var list = $("list");
