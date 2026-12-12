@@ -61,6 +61,7 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
 .pst em{position:absolute;left:9px;top:-25px;font:600 10.5px 'IBM Plex Mono',monospace;font-style:normal;background:#1d2a33;color:#f3ecdc;padding:1px 4px;line-height:14px;white-space:nowrap}
 .ppr{padding:3px 3px 9px;background:#f3ecdc;outline:1px solid #1d2a33;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:zoom-in}
 .ppr b{display:block;width:34px;height:34px;background:#d8cfbb center/cover}
+.pdot{width:7px;height:7px;border-radius:50%;background:#1d2a33;border:1.5px solid #f3ecdc}   /* where a ring of prints was taken */
 .maplibregl-ctrl-group{border-radius:0!important;border:1px solid #1d2a33;box-shadow:none!important}
 @media(max-width:860px){
   body{flex-direction:column;overflow:auto}
@@ -150,13 +151,24 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
     function photos() {
       clear();
       if (map.getZoom() >= FAN) {   // fanned out: small prints where they were taken, only in view
-        var bb = map.getBounds().toArray(), pad = 0.02;
+        var bb = map.getBounds().toArray(), pad = 0.02, spots = [];
         loose.forEach(function (p, j) {
           if (p.lon < bb[0][0] - pad || p.lon > bb[1][0] + pad || p.lat < bb[0][1] - pad || p.lat > bb[1][1] + pad) return;
-          var el = document.createElement("div"); el.className = "ppr"; el.innerHTML = '<b style="background-image:url(' + p.q + ')"></b>';
-          var day = groups.find(function (g) { return g.list.indexOf(p) >= 0; }).list;
-          el.onclick = function (e) { e.stopPropagation(); L.lightbox(day, day.indexOf(p)); };
-          shown.push(new maplibregl.Marker({ element: el, rotation: [-6, -3, 3, 6][j % 4], rotationAlignment: "viewport" }).setLngLat([p.lon, p.lat]).addTo(map));
+          // photos taken at (nearly) the same spot would lie on top of each other: gather them
+          var q = map.project([p.lon, p.lat]), s = spots.find(function (x) { return Math.hypot(x.q.x - q.x, x.q.y - q.y) < 36; });
+          if (s) s.list.push({ p: p, j: j }); else spots.push({ q: q, ll: [p.lon, p.lat], list: [{ p: p, j: j }] });
+        });
+        spots.forEach(function (s) {
+          var n = s.list.length, r = n > 1 ? Math.max(30, n * 46 / (2 * Math.PI)) : 0;   // spread in a ring around the spot, wide enough that none covers another
+          if (n > 1) { var dot = document.createElement("div"); dot.className = "pdot"; shown.push(new maplibregl.Marker({ element: dot }).setLngLat(s.ll).addTo(map)); }
+          s.list.forEach(function (x, k) {
+            var p = x.p, a = -Math.PI / 2 + 2 * Math.PI * k / n;
+            var el = document.createElement("div"); el.className = "ppr"; el.innerHTML = '<b style="background-image:url(' + p.q + ')"></b>';
+            var day = groups.find(function (g) { return g.list.indexOf(p) >= 0; }).list;
+            el.onclick = function (e) { e.stopPropagation(); L.lightbox(day, day.indexOf(p)); };
+            shown.push(new maplibregl.Marker({ element: el, rotation: [-6, -3, 3, 6][x.j % 4], rotationAlignment: "viewport", offset: [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))] })
+              .setLngLat(n > 1 ? s.ll : [p.lon, p.lat]).addTo(map));
+          });
         });
         return;
       }
