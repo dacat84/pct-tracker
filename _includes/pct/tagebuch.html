@@ -128,8 +128,9 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
     L.addLandmarks(map, D, { dot: function (l) { return (l.type === "term") ? "#1d2a33" : "#f3ecdc"; } });
     // Photos: one stack per trail day at its camp (the day's first photo on top, the number says how many);
     // stacks that would cover each other merge. From zoom 11.5 on they fan out into small prints where the
-    // photos were taken (only those in view). A tap opens the photos of that stack or that print.
-    var FAN = 11.5, groups = [], loose = ph.filter(function (p) { return p.lat && p.lon; });
+    // photos were taken (only those in view); several at one spot stay a small pile until zoom 14.5 (or a tap
+    // on it zooms there), then they open into a ring around the spot. A tap on a print opens that day's photos.
+    var FAN = 11.5, RING = 14.5, groups = [], loose = ph.filter(function (p) { return p.lat && p.lon; });
     loose.forEach(function (p) {
       var day = String(p.taken || "").slice(0, 10), k = -1;
       D.days.forEach(function (d, i) { if (d.date <= day) k = i; });
@@ -140,12 +141,12 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
     groups.forEach(function (g) { g.list.sort(function (a, b) { return String(a.taken).localeCompare(String(b.taken)); }); });
     var shown = [];
     function clear() { shown.forEach(function (m) { m.remove(); }); shown = []; }
-    function stackEl(list) {
+    function stackEl(list, tap) {
       var el = document.createElement("div"); el.className = "pst";
       var pics = [list[Math.min(2, list.length - 1)], list[Math.min(1, list.length - 1)], list[0]];
       el.innerHTML = pics.map(function (p) { return '<b style="background-image:url(' + p.q + ')"></b>'; }).join("") + (list.length > 1 ? "<em>" + list.length + "</em>" : "");
       if (list.length === 1) { el.children[0].style.display = el.children[1].style.display = "none"; }
-      el.onclick = function (e) { e.stopPropagation(); L.lightbox(list, 0); };
+      el.onclick = function (e) { e.stopPropagation(); if (tap) tap(); else L.lightbox(list, 0); };
       return el;
     }
     function photos() {
@@ -160,6 +161,10 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
         });
         spots.forEach(function (s) {
           var n = s.list.length, r = n > 1 ? Math.max(30, n * 46 / (2 * Math.PI)) : 0;   // spread in a ring around the spot, wide enough that none covers another
+          if (n > 1 && map.getZoom() < RING) {   // not that close yet: still a small pile, a tap zooms in and it opens into the ring
+            shown.push(new maplibregl.Marker({ element: stackEl(s.list.map(function (x) { return x.p; }), function () { map.easeTo({ center: s.ll, zoom: Math.max(RING, map.getZoom() + 2), duration: 700 }); }) }).setLngLat(s.ll).addTo(map));
+            return;
+          }
           if (n > 1) { var dot = document.createElement("div"); dot.className = "pdot"; shown.push(new maplibregl.Marker({ element: dot }).setLngLat(s.ll).addTo(map)); }
           s.list.forEach(function (x, k) {
             var p = x.p, a = -Math.PI / 2 + 2 * Math.PI * k / n;
