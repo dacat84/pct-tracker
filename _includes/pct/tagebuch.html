@@ -152,16 +152,29 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
     function photos() {
       clear();
       if (map.getZoom() >= FAN) {   // fanned out: small prints where they were taken, only in view
-        var bb = map.getBounds().toArray(), pad = 0.02, spots = [];
+        var bb = map.getBounds().toArray(), pad = 0.02, spots = [], ringed = map.getZoom() >= RING;
         loose.forEach(function (p, j) {
           if (p.lon < bb[0][0] - pad || p.lon > bb[1][0] + pad || p.lat < bb[0][1] - pad || p.lat > bb[1][1] + pad) return;
-          // photos taken at (nearly) the same spot would lie on top of each other: gather them
-          var q = map.project([p.lon, p.lat]), s = spots.find(function (x) { return Math.hypot(x.q.x - q.x, x.q.y - q.y) < 36; });
-          if (s) s.list.push({ p: p, j: j }); else spots.push({ q: q, ll: [p.lon, p.lat], list: [{ p: p, j: j }] });
+          spots.push({ q: map.project([p.lon, p.lat]), list: [{ p: p, j: j }] });
         });
+        // prints, piles and rings must not cover each other: keep joining any two that would touch (a ring
+        // grows with its number of photos) until none do. So zooming in only ever opens things up.
+        function rad(n) { return n < 2 || !ringed ? 0 : Math.max(32, 54 / (2 * Math.sin(Math.PI / n))); }   // neighbours in a ring ~54 px apart
+        for (var joined = true; joined;) {
+          joined = false;
+          for (var i = 0; i < spots.length && !joined; i++) for (var k = i + 1; k < spots.length; k++) {
+            var A = spots[i], B = spots[k];
+            if (Math.hypot(A.q.x - B.q.x, A.q.y - B.q.y) < rad(A.list.length) + rad(B.list.length) + 64) {
+              var na = A.list.length, nb = B.list.length;
+              A.q = { x: (A.q.x * na + B.q.x * nb) / (na + nb), y: (A.q.y * na + B.q.y * nb) / (na + nb) };
+              A.list = A.list.concat(B.list); spots.splice(k, 1); joined = true; break;
+            }
+          }
+        }
+        spots.forEach(function (s) { var v = map.unproject(s.q); s.ll = s.list.length > 1 ? [v.lng, v.lat] : [s.list[0].p.lon, s.list[0].p.lat]; });
         spots.forEach(function (s) {
-          var n = s.list.length, r = n > 1 ? Math.max(30, n * 46 / (2 * Math.PI)) : 0;   // spread in a ring around the spot, wide enough that none covers another
-          if (n > 1 && map.getZoom() < RING) {   // not that close yet: still a small pile, a tap zooms in and it opens into the ring
+          var n = s.list.length, r = rad(n);   // spread in a ring around the spot, wide enough that none covers another
+          if (n > 1 && !ringed) {   // not that close yet: still a small pile, a tap zooms in and it opens into the ring
             shown.push(new maplibregl.Marker({ element: stackEl(s.list.map(function (x) { return x.p; }), function () { map.easeTo({ center: s.ll, zoom: Math.max(RING, map.getZoom() + 2), duration: 700 }); }) }).setLngLat(s.ll).addTo(map));
             return;
           }
