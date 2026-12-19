@@ -40,6 +40,7 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
 .e .w{font:400 11.5px 'IBM Plex Mono',monospace;color:#56636d;margin:2px 0 6px}
 .e .x{font-size:17px;line-height:1.65;color:#1a242c}
 .e .x p{margin:0 0 8px}
+.e .x a{color:#c0392b;text-decoration:underline;text-underline-offset:2px}
 .e .ph{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .e .ph i{width:76px;height:76px;background:#d8cfbb center/cover;border:1px solid #1d2a33;cursor:zoom-in}
 [hidden]{display:none!important}
@@ -111,6 +112,11 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
   // diary dates are the phone's own wall time (Jekyll adds a fake "+0000"), so only the date part counts
   function dLong(s) { var m = String(s).match(/\d{4}-\d{2}-\d{2}/); return m ? L.dfmt(m[0] + "T12:00", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : s; }
   function esc(s) { return String(s || "").replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  // diary text: plain, plus [words](https://...) for a link and **words** for bold
+  function txt(s) {
+    return esc(s).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  }
 
   window.__map = map;   // handy for testing in the browser console
   Promise.all([L.load(), new Promise(function (r) { map.on("load", r); }), L.photos()]).then(function (r) {
@@ -215,7 +221,7 @@ body{background:#efe8d8;color:#1d2a33;font-family:'Source Serif 4',Georgia,serif
       var where = onTrail ? T("auf dem Trail", "on the trail") : T("Vorbereitung", "preparation");
       var el = document.createElement("div"); el.className = "e"; el.dataset.day = day;
       el.innerHTML = '<div class="d">' + dLong(u.date) + '</div><div class="w">' + where + '</div><div class="x">' +
-        String((L.EN ? u.en : u.de) || u.de || "").split(/\n+/).map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "</div>" +
+        String((L.EN ? u.en : u.de) || u.de || "").split(/\n+/).map(function (p) { return "<p>" + txt(p) + "</p>"; }).join("") + "</div>" +
         (pics.length ? '<div class="ph">' + pics.map(function (p) { return '<i style="background-image:url(' + p.q + ')" data-i="' + ph.indexOf(p) + '"></i>'; }).join("") + "</div>" : "");
       el.querySelectorAll(".ph i").forEach(function (t) { t.onclick = function (e) { e.stopPropagation(); L.lightbox(ph, +t.dataset.i); }; });
       el.onclick = function () {
